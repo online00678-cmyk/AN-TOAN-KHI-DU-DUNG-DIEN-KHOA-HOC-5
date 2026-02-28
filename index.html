@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Thám tử An toàn Điện - Fix Lỗi Dây Điện</title>
+    <style>
+        :root {
+            --bg-color: #f1f5f9;
+            --wall-color: #cbd5e1;
+            --floor-color: #475569;
+            --danger-color: #ef4444;
+            --safe-color: #22c55e;
+            --accent-color: #3b82f6;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        .header {
+            width: 100%;
+            background: white;
+            padding: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-around;
+            z-index: 100;
+        }
+
+        .stat-item { font-size: clamp(0.9rem, 3vw, 1.2rem); font-weight: bold; }
+        .stat-item span { color: var(--accent-color); }
+
+        .game-area {
+            position: relative;
+            width: 95vw;
+            max-width: 1000px;
+            aspect-ratio: 1000 / 600;
+            background-color: var(--wall-color);
+            border: 5px solid #334155;
+            margin: 15px auto;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+        }
+
+        .floor {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 26%;
+            background-color: var(--floor-color);
+            border-top: 4px solid #1e293b;
+        }
+
+        /* Lớp vẽ SVG bao phủ toàn màn hình game */
+        .graphic-fallback {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .room-object {
+            position: absolute;
+            cursor: pointer;
+            z-index: 10;
+            transition: transform 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .room-object img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            position: relative;
+            z-index: 11;
+        }
+
+        /* Vị trí vật dụng */
+        .picture-frame { top: 10%; left: 30%; width: 25%; height: 35%; }
+        .tv-unit { bottom: 18%; left: 15%; width: 40%; height: 45%; }
+        .be-danger { bottom: 8%; left: 55%; width: 35%; height: 50%; }
+        
+        .window {
+            top: 6%; right: 5%; width: 32%; height: 35%;
+            background: #bae6fd; border: 4px solid white;
+            border-radius: 5px; overflow: hidden;
+        }
+
+        .kite-stuck {
+            position: absolute; top: 15%; right: 15%;
+            font-size: clamp(40px, 8vw, 70px); z-index: 20;
+        }
+
+        .detective {
+            position: absolute; bottom: 12%; right: 5%;
+            width: 15%; height: 30%;
+            transition: all 0.5s ease;
+            transform-origin: bottom center;
+            z-index: 50;
+        }
+        .det-body { font-size: clamp(60px, 12vw, 110px); text-align: center; }
+        .det-hands { 
+            position: absolute; top: 20%; width: 100%; 
+            display: flex; justify-content: space-between; 
+            font-size: clamp(30px, 6vw, 50px); opacity: 0; 
+        }
+
+        /* Vùng nguy hiểm dây điện tróc (Căn chỉnh theo sợi dây mới) */
+        .wire-danger-spot {
+            position: absolute;
+            bottom: 38%;
+            left: 9%;
+            width: 80px;
+            height: 80px;
+            cursor: pointer;
+            z-index: 25;
+        }
+        .spark { position: absolute; width: 6px; height: 6px; background: yellow; border-radius: 50%; animation: blink 0.1s infinite; }
+
+        @keyframes shock { 0%, 100% { transform: translate(0,0); } 25% { transform: translate(-8px, 8px); } 75% { transform: translate(8px, -8px); } }
+        @keyframes fall { 100% { transform: rotate(90deg) translateY(40px); opacity: 0.8; } }
+        @keyframes clap { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15) translateY(-15px); } }
+        @keyframes blink { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+        @keyframes flashRed { 0% { background-color: rgba(239, 68, 68, 0.7); } 100% { background-color: transparent; } }
+
+        .is-shocked { animation: shock 0.1s infinite; }
+        .is-fallen { animation: fall 0.5s forwards; }
+        .is-clapping { animation: clap 0.3s 3; }
+        .danger-glow { filter: drop-shadow(0 0 20px var(--danger-color)) brightness(1.2); }
+
+        .modal {
+            display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; padding: 25px; border-radius: 20px; box-shadow: 0 0 100px rgba(0,0,0,0.5);
+            z-index: 1000; width: 85%; max-width: 450px; text-align: center;
+        }
+        .overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 999; }
+        #toast { position: fixed; background: #1e293b; color: white; padding: 10px 20px; border-radius: 30px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 2000; font-size: 1rem; font-weight: bold;}
+
+        .quiz, .conclusion {
+            display: none; background: white; padding: 25px; border-radius: 15px;
+            margin: 15px; width: 90%; max-width: 650px; box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            text-align: left;
+        }
+        .opt {
+            display: block; width: 100%; padding: 15px; margin: 12px 0;
+            border: 2px solid #e2e8f0; border-radius: 12px; cursor: pointer;
+            font-size: 1.1rem; transition: background 0.2s;
+        }
+        .correct { background: #dcfce7 !important; border-color: #22c55e !important; }
+        .wrong { background: #fee2e2 !important; border-color: #ef4444 !important; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="stat-item">🔍 Nguy hiểm: <span id="count">0</span>/3</div>
+        <div class="stat-item">⭐ Điểm: <span id="score">0</span></div>
+    </div>
+
+    <div class="game-area" id="screen">
+        <div class="floor"></div>
+
+        <!-- TRANH -->
+        <div class="picture-frame room-object" onclick="checkSafe(event)">
+            <svg class="graphic-fallback" viewBox="0 0 1000 600">
+                <!-- Hình vẽ tranh phong cảnh dự phòng -->
+                <rect x="300" y="60" width="250" height="210" fill="#d97706" rx="5"/>
+                <rect x="310" y="70" width="230" height="190" fill="#fde68a"/>
+                <circle cx="350" cy="110" r="15" fill="#f59e0b" opacity="0.5"/>
+                <path d="M 320 220 Q 400 130, 520 220" fill="#10b981" opacity="0.6"/>
+            </svg>
+            <img src="kh.png" onerror="handleImgErr(this, ['kh.png.png', 'khungtranh.png'])">
+        </div>
+
+        <!-- CỬA SỔ & DIỀU -->
+        <div class="window room-object" onclick="checkSafe(event)">
+            <div style="position:absolute; top:40%; width:100%; height:3px; background:#334155;"></div>
+            <div style="position:absolute; top:55%; width:100%; height:3px; background:#334155;"></div>
+            <div class="kite-stuck" id="danger-kite" onclick="handleDanger(this, 'kite', 'Diều mắc vào dây điện rất nguy hiểm, có thể dẫn điện cao thế xuống dưới gây chết người!')">🪁</div>
+        </div>
+
+        <!-- TIVI & HỆ THỐNG ĐIỆN TIVI (Ổ cắm, Phích cắm, Dây điện) -->
+        <svg class="graphic-fallback" style="z-index:4;" viewBox="0 0 1000 600">
+            <!-- Ổ điện trên tường (Logic: Dây phải cắm vào đây mới có điện) -->
+            <rect x="50" y="270" width="40" height="60" fill="#f8fafc" stroke="#94a3b8" rx="2"/>
+            <circle cx="70" cy="285" r="3" fill="#334155"/>
+            <circle cx="70" cy="315" r="3" fill="#334155"/>
+            
+            <!-- Phích cắm Tivi -->
+            <rect x="65" y="290" width="20" height="15" fill="#334155" rx="1"/>
+            
+            <!-- DÂY ĐIỆN NỐI TỪ PHÍCH CẮM TỚI TIVI -->
+            <path d="M 85 297 Q 140 360, 200 320" stroke="#334155" stroke-width="6" fill="none"/>
+        </svg>
+
+        <div class="tv-unit room-object" onclick="checkSafe(event)">
+            <!-- Hình vẽ tivi dự phòng -->
+            <svg class="graphic-fallback" viewBox="0 0 1000 600">
+                <rect x="150" y="440" width="400" height="50" fill="#78350f" rx="5"/> <!-- Kệ -->
+                <rect x="220" y="300" width="260" height="150" fill="#0f172a" rx="5"/> <!-- Tivi -->
+                <rect x="230" y="310" width="240" height="130" fill="#334155"/> <!-- Màn hình -->
+            </svg>
+            <img src="ti.png" onerror="handleImgErr(this, ['ti.png.png', 'vi.png', 'tivi.png'])">
+        </div>
+
+        <!-- VÙNG NGUY HIỂM: Dây điện bị tróc vỏ -->
+        <div class="wire-danger-spot" onclick="handleDanger(this, 'wire', 'Dây điện tivi đang cắm vào nguồn điện nhưng bị hở lớp vỏ bọc, rất dễ gây điện giật!')">
+            <div class="spark" style="top:20%; left:40%;"></div>
+            <div class="spark" style="top:50%; left:10%; animation-delay: 0.1s;"></div>
+        </div>
+
+        <!-- BẠN NHỎ & Ổ ĐIỆN THẤP -->
+        <div class="be-danger room-object" id="danger-be" onclick="handleDanger(this, 'be', 'Bé đang nghịch ổ điện! Tuyệt đối không được cho tay vào ổ điện em nhé!')">
+            <svg class="graphic-fallback" viewBox="0 0 1000 600">
+                <!-- Ổ điện tầm thấp -->
+                <rect x="520" y="350" width="30" height="50" fill="#f8fafc" stroke="#94a3b8" rx="2"/>
+                <circle cx="535" cy="365" r="3" fill="#334155"/>
+                <circle cx="535" cy="385" r="3" fill="#334155"/>
+                
+                <!-- Em bé hoạt hình -->
+                <!-- Thân -->
+                <rect x="650" y="400" width="100" height="120" fill="#ef4444" rx="25"/>
+                <!-- Đầu -->
+                <circle cx="700" cy="330" r="70" fill="#ffedd5"/>
+                <circle cx="670" cy="310" r="8" fill="black"/>
+                <circle cx="730" cy="310" r="8" fill="black"/>
+                <path d="M 680 360 Q 700 380, 720 360" stroke="black" fill="none" stroke-width="3"/>
+                
+                <!-- Tay nghịch điện -->
+                <path d="M 650 430 L 550 375" stroke="#ffedd5" stroke-width="25" stroke-linecap="round"/>
+                <path d="M 750 430 L 820 480" stroke="#ffedd5" stroke-width="25" stroke-linecap="round"/>
+                
+                <!-- Chân -->
+                <path d="M 660 510 L 620 560" stroke="#ffedd5" stroke-width="28" stroke-linecap="round"/>
+                <path d="M 740 510 L 780 560" stroke="#ffedd5" stroke-width="28" stroke-linecap="round"/>
+            </svg>
+            <img src="be.png" onerror="handleImgErr(this, ['be.png.png', 'bedien.png', 'be.png'])">
+        </div>
+
+        <!-- Vật an toàn -->
+        <div class="room-object" style="bottom: 10%; left: 8%; font-size: 50px;" onclick="checkSafe(event)">🌀</div>
+        <div class="room-object" style="bottom: 35%; left: 88%; font-size: 40px;" onclick="checkSafe(event)">📚</div>
+
+        <!-- Thám tử phản hồi -->
+        <div class="detective" id="det">
+            <div class="det-hands" id="hands"><span>🙌</span></div>
+            <div class="det-body" id="det-emoji">👦</div>
+        </div>
+    </div>
+
+    <div id="toast">Vị trí này an toàn!</div>
+
+    <div class="overlay" id="overlay"></div>
+    <div class="modal" id="modal">
+        <h2 style="color: var(--danger-color); margin-top: 0;">⚠️ CẢNH BÁO NGUY HIỂM!</h2>
+        <p id="modal-desc" style="line-height: 1.6; font-size: 1.2rem;"></p>
+        <button style="background: var(--accent-color); color: white; border: none; padding: 15px 30px; border-radius: 12px; font-weight: bold; cursor: pointer; font-size: 1.1rem;" onclick="closeModal()">Em đã rõ!</button>
+    </div>
+
+    <div class="quiz" id="quiz-box">
+        <h2 style="color: var(--accent-color); margin-top: 0;">🌟 Thử thách Thám tử Nhí</h2>
+        <p style="font-size: 1.2rem; font-weight: bold;">Hành động nào sau đây là an toàn khi sử dụng điện?</p>
+        <button class="opt" onclick="answer(this, false, 'Sai rồi! Nước dẫn điện rất tốt, chạm tay ướt vào điện cực kỳ nguy hiểm!')">A. Chạm tay ướt vào ổ điện</button>
+        <button class="opt" onclick="answer(this, true, 'Chính xác! Ngắt cầu dao tổng giúp triệt tiêu dòng điện trước khi sửa chữa thiết bị.')">B. Ngắt cầu dao trước khi sửa điện</button>
+        <button class="opt" onclick="answer(this, false, 'Đổ nước vào ổ điện sẽ gây nổ và điện giật diện rộng! Rất nguy hiểm!')">C. Đổ nước vào ổ điện để làm sạch</button>
+        <div id="quiz-feedback" style="margin-top: 15px; font-weight: bold; font-size: 1.1rem; display: none;"></div>
+    </div>
+
+    <div class="conclusion" id="final-msg">
+        <h3 style="color: var(--accent-color); margin-top: 0;">📌 Bài học cho em:</h3>
+        <p style="font-size: 1.15rem; line-height: 1.7;">Điện rất hữu ích cho đời sống nhưng cũng ẩn chứa nhiều rủi ro. Hãy luôn sử dụng điện <b>đúng cách</b>, giữ khoảng cách an toàn và không tự ý nghịch các thiết bị điện <b>em nhé</b>!</p>
+        <button onclick="location.reload()" style="padding: 12px 25px; cursor: pointer; background: #64748b; color: white; border: none; border-radius: 10px; font-weight: bold;">Chơi lại từ đầu</button>
+    </div>
+
+    <script>
+        let score = 0;
+        let found = 0;
+        const total = 3;
+        const list = new Set();
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function handleImgErr(img, alts) {
+            if (!img.dataset.retry) img.dataset.retry = "0";
+            let idx = parseInt(img.dataset.retry);
+            if (idx < alts.length) {
+                img.src = alts[idx];
+                img.dataset.retry = (idx + 1).toString();
+            } else {
+                img.style.display = 'none';
+            }
+        }
+
+        function playSfx(freq, type = 'sine', duration = 0.2) {
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + duration);
+            } catch(e) {}
+        }
+
+        function handleDanger(el, id, txt) {
+            if (list.has(id)) return;
+            event.stopPropagation();
+            list.add(id);
+            found++; score += 33; if(found === 3) score = 100;
+            
+            document.getElementById('count').innerText = found;
+            document.getElementById('score').innerText = score;
+
+            el.classList.add('danger-glow');
+            document.getElementById('screen').style.animation = 'flashRed 0.5s ease-out';
+            playSfx(100, 'sawtooth', 0.6);
+
+            const d = document.getElementById('det');
+            const e = document.getElementById('det-emoji');
+            e.innerText = "😨"; d.classList.add('is-shocked');
+
+            setTimeout(() => {
+                d.classList.remove('is-shocked');
+                d.classList.add('is-fallen');
+                e.innerText = "😵";
+                showModal(txt);
+            }, 600);
+
+            if (found === total) {
+                setTimeout(() => {
+                    document.getElementById('quiz-box').style.display = 'block';
+                    document.getElementById('quiz-box').scrollIntoView({behavior: 'smooth'});
+                }, 2000);
+            }
+        }
+
+        function checkSafe(ev) {
+            if (list.size === total) return;
+            const t = document.getElementById('toast');
+            const x = ev.clientX || (ev.touches && ev.touches[0].clientX);
+            const y = ev.clientY || (ev.touches && ev.touches[0].clientY);
+            
+            t.style.left = x + 'px'; t.style.top = (y - 50) + 'px';
+            t.style.opacity = 1; setTimeout(() => t.style.opacity = 0, 1000);
+
+            const d = document.getElementById('det');
+            const h = document.getElementById('hands');
+            document.getElementById('det-emoji').innerText = "😊";
+            h.style.opacity = 1; d.classList.add('is-clapping');
+            playSfx(600, 'sine', 0.15);
+
+            setTimeout(() => {
+                d.classList.remove('is-clapping'); h.style.opacity = 0;
+                if (!d.classList.contains('is-fallen')) document.getElementById('det-emoji').innerText = "👦";
+            }, 1000);
+        }
+
+        function showModal(t) {
+            document.getElementById('modal-desc').innerText = t;
+            document.getElementById('modal').style.display = 'block';
+            document.getElementById('overlay').style.display = 'block';
+        }
+
+        function closeModal() {
+            document.getElementById('modal').style.display = 'none';
+            document.getElementById('overlay').style.display = 'none';
+            if (found < total) {
+                document.getElementById('det').classList.remove('is-fallen');
+                document.getElementById('det-emoji').innerText = "👦";
+            }
+        }
+
+        function answer(btn, ok, exp) {
+            const feed = document.getElementById('quiz-feedback');
+            const opts = document.querySelectorAll('.opt');
+            opts.forEach(o => o.style.pointerEvents = 'none');
+            feed.style.display = 'block'; feed.innerText = exp;
+            
+            if (ok) {
+                btn.classList.add('correct'); feed.style.color = "var(--safe-color)";
+                playSfx(800, 'sine', 0.5);
+            } else {
+                btn.classList.add('wrong'); feed.style.color = "var(--danger-color)";
+                playSfx(200, 'square', 0.5);
+                opts[1].classList.add('correct');
+            }
+            document.getElementById('final-msg').style.display = 'block';
+        }
+
+        const unlockAudio = () => { if (audioCtx.state === 'suspended') audioCtx.resume(); };
+        document.addEventListener('click', unlockAudio, { once: true });
+        document.addEventListener('touchstart', unlockAudio, { once: true });
+    </script>
+</body>
+</html>
